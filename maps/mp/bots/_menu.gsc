@@ -128,6 +128,12 @@ watchDisconnect()
 	
 	if ( self.menuopen )
 	{
+		if ( isdefined( self.splitMenu ) )
+		{
+			self DestroySplitMenu();
+			return;
+		}
+
 		if ( isdefined( self.menutexty ) )
 		{
 			for ( i = 0; i < self.menutexty.size; i++ )
@@ -219,7 +225,12 @@ MenuSelect()
 		if ( self.menuopen )
 		{
 			self playlocalsound( "mouse_click" );
-			
+
+			if ( isdefined( self.splitMenu ) )
+			{
+				self addOptions();
+			}
+
 			if ( self.submenu == "Main" )
 			{
 				self thread [[ self.option[ "Function" ][ self.submenu ][ self.curs[ "Main" ][ "X" ] ] ]]( self.option[ "Arg1" ][ self.submenu ][ self.curs[ "Main" ][ "X" ] ], self.option[ "Arg2" ][ self.submenu ][ self.curs[ "Main" ][ "X" ] ] );
@@ -372,9 +383,22 @@ OpenSub( menu, menu2 )
 		self.menu[ menu ][ "FirstOpen" ] = true;
 	}
 	
-	logOldi = true;
 	self.submenu = menu;
-	
+	if ( isdefined( self.splitMenu ) || ( menu == "Main" && issplitscreen() ) )
+	{
+		if ( !isdefined( self.splitMenu ) )
+		{
+			self CreateSplitMenu();
+			self.menuopen = true;
+			self freezecontrols( true );
+			self thread WatchSplitMenuOptions();
+		}
+
+		self UpdateSplitMenu();
+		return;
+	}
+
+	logOldi = true;
 	if ( self.submenu == "Main" )
 	{
 		if ( isdefined( self.menutext ) )
@@ -481,8 +505,124 @@ OpenSub( menu, menu2 )
 	}
 }
 
+CreateSplitMenu()
+{
+	self.splitMenu = spawnstruct();
+	self.splitMenu.height = 0;
+	self.splitMenu.background = self createRectangle( "CENTER", "CENTER", 0, 0, 312, 172, ( 0.04, 0.05, 0.07 ), -2, 0.9, "white" );
+	self.splitMenu.background.foreground = true;
+	self.splitMenu.highlight = self createRectangle( "CENTER", "CENTER", 0, 0, 292, 20, ( 0.17, 0.30, 0.45 ), -1, 1, "white" );
+	self.splitMenu.highlight.foreground = true;
+
+	self.splitMenu.title = self createfontstring( "small", 1.5 );
+	self.splitMenu.title setpoint( "CENTER", "CENTER", 0, 0 );
+	self.splitMenu.title.foreground = true;
+	self.splitMenu.title.sort = 999;
+
+	self.splitMenu.controls = self createfontstring( "small", 1.4 );
+	self.splitMenu.controls setpoint( "CENTER", "CENTER", 0, 0 );
+	self.splitMenu.controls settext( "[{+gostand}] Select   [{+speed_throw}]/[{+attack}] Move   [{+melee}] Back" );
+	self.splitMenu.controls.foreground = true;
+	self.splitMenu.controls.sort = 999;
+
+	for ( i = 0; i < 5; i++ )
+	{
+		row = self createfontstring( "small", 1.4 );
+		row setpoint( "LEFT", "CENTER", -140, 0 );
+		row.foreground = true;
+		row.sort = 999;
+		self.splitMenu.rows[ i ] = row;
+	}
+}
+
+UpdateSplitMenu()
+{
+	self addOptions();
+	names = self.option[ "Name" ][ self.submenu ];
+	visible = int( min( names.size, self.splitMenu.rows.size ) );
+
+	title = "Bot Warfare";
+	selected = self.curs[ "Main" ][ "X" ];
+	if ( self.submenu != "Main" )
+	{
+		title = self.option[ "Name" ][ "Main" ][ selected ];
+		selected = self.curs[ self.submenu ][ "Y" ];
+	}
+
+	first = int( clamp( selected - 2, 0, names.size - visible ) );
+	height = 62 + ( visible * 22 );
+	top = 0 - ( height / 2 );
+	if ( self.splitMenu.height != height )
+	{
+		self.splitMenu.background setshader( "white", 312, height );
+		self.splitMenu.title.y = top + 16;
+		self.splitMenu.controls.y = top + height - 18;
+		self.splitMenu.height = height;
+	}
+
+	if ( names.size > visible )
+	{
+		title += "  " + ( selected + 1 ) + "/" + names.size;
+	}
+	if ( !isdefined( self.splitMenu.title.menuText ) || self.splitMenu.title.menuText != title )
+	{
+		self.splitMenu.title settext( title );
+		self.splitMenu.title.menuText = title;
+	}
+
+	rowY = top + 40;
+	self.splitMenu.highlight.y = rowY + ( ( selected - first ) * 22 );
+	for ( i = 0; i < self.splitMenu.rows.size; i++ )
+	{
+		row = self.splitMenu.rows[ i ];
+		row.alpha = i < visible;
+		if ( i < visible )
+		{
+			row.y = rowY + ( i * 22 );
+			label = names[ first + i ];
+			if ( !isdefined( row.menuText ) || row.menuText != label )
+			{
+				row settext( label );
+				row.menuText = label;
+			}
+		}
+	}
+}
+
+WatchSplitMenuOptions()
+{
+	self endon( "disconnect" );
+	self endon( "bots_kill_menu" );
+	self endon( "exit" );
+
+	for ( ;; )
+	{
+		wait 0.15;
+		self UpdateSplitMenu();
+	}
+}
+
+DestroySplitMenu()
+{
+	for ( i = 0; i < self.splitMenu.rows.size; i++ )
+	{
+		self.splitMenu.rows[ i ] destroyElemFixed();
+	}
+	self.splitMenu.controls destroyElemFixed();
+	self.splitMenu.title destroyElemFixed();
+	self.splitMenu.highlight destroyElemFixed();
+	self.splitMenu.background destroyElemFixed();
+	self.splitMenu = undefined;
+}
+
 CursMove( direction )
 {
+	if ( isdefined( self.splitMenu ) )
+	{
+		self UpdateSplitMenu();
+		return;
+	}
+
 	self notify( "scrolled" );
 	
 	if ( self.submenu == "Main" )
@@ -651,6 +791,15 @@ ExitSub()
 
 ExitMenu()
 {
+	if ( isdefined( self.splitMenu ) )
+	{
+		self DestroySplitMenu();
+		self.menuopen = false;
+		self notify( "exit" );
+		self freezecontrols( false );
+		return;
+	}
+
 	if ( isdefined( self.menutext ) )
 	{
 		for ( i = 0; i < self.menutext.size; i++ )
@@ -739,11 +888,11 @@ addOptions()
 	_temp = "";
 	_tempDvar = getdvarint( "bots_manage_add" );
 	self AddMenu( "man_bots", 0, "Add 1 bot", ::man_bots, "add", 1 + _tempDvar );
-	self AddMenu( "man_bots", 1, "Add 3 bot", ::man_bots, "add", 3 + _tempDvar );
-	self AddMenu( "man_bots", 2, "Add 7 bot", ::man_bots, "add", 7 + _tempDvar );
-	self AddMenu( "man_bots", 3, "Add 11 bot", ::man_bots, "add", 11 + _tempDvar );
-	self AddMenu( "man_bots", 4, "Add 17 bot", ::man_bots, "add", 17 + _tempDvar );
-	self AddMenu( "man_bots", 5, "Add 23 bot", ::man_bots, "add", 23 + _tempDvar );
+	self AddMenu( "man_bots", 1, "Add 3 bots", ::man_bots, "add", 3 + _tempDvar );
+	self AddMenu( "man_bots", 2, "Add 7 bots", ::man_bots, "add", 7 + _tempDvar );
+	self AddMenu( "man_bots", 3, "Add 11 bots", ::man_bots, "add", 11 + _tempDvar );
+	self AddMenu( "man_bots", 4, "Add 17 bots", ::man_bots, "add", 17 + _tempDvar );
+	self AddMenu( "man_bots", 5, "Add 23 bots", ::man_bots, "add", 23 + _tempDvar );
 	self AddMenu( "man_bots", 6, "Kick a bot", ::man_bots, "kick", 1 );
 	self AddMenu( "man_bots", 7, "Kick all bots", ::man_bots, "kick", getBotArray().size );
 	
@@ -758,7 +907,7 @@ addOptions()
 		_temp = "false";
 	}
 	
-	self AddMenu( "man_bots", 7, "Toggle auto bot kicking: " + _temp, ::man_bots, "autokick", _tempDvar );
+	self AddMenu( "man_bots", 8, "Auto-kick bots: " + _temp, ::man_bots, "autokick", _tempDvar );
 	
 	_tempDvar = getdvarint( "bots_manage_fill_mode" );
 	
@@ -773,19 +922,19 @@ addOptions()
 			break;
 			
 		case 2:
-			_temp = "everyone, adjust to map";
+			_temp = "Everyone by map";
 			break;
 			
 		case 3:
-			_temp = "just bots, adjust to map";
+			_temp = "Bots only by map";
 			break;
 			
 		case 4:
-			_temp = "bots used as team balance";
+			_temp = "Team balance";
 			break;
 			
 		case 5:
-			_temp = "bots used as team balance, adjust to map";
+			_temp = "Team balance by map";
 			break;
 			
 		default:
@@ -793,11 +942,11 @@ addOptions()
 			break;
 	}
 	
-	self AddMenu( "man_bots", 8, "Change bot_fill_mode: " + _temp, ::man_bots, "fillmode", _tempDvar );
+	self AddMenu( "man_bots", 9, "Fill mode: " + _temp, ::man_bots, "fillmode", _tempDvar );
 	
 	_tempDvar = getdvarint( "bots_manage_fill" );
-	self AddMenu( "man_bots", 9, "Increase bots to keep in-game: " + _tempDvar, ::man_bots, "fillup", _tempDvar );
-	self AddMenu( "man_bots", 10, "Decrease bots to keep in-game: " + _tempDvar, ::man_bots, "filldown", _tempDvar );
+	self AddMenu( "man_bots", 10, "Increase bot fill: " + _tempDvar, ::man_bots, "fillup", _tempDvar );
+	self AddMenu( "man_bots", 11, "Decrease bot fill: " + _tempDvar, ::man_bots, "filldown", _tempDvar );
 	
 	_tempDvar = getdvarint( "bots_manage_fill_spec" );
 	
@@ -810,7 +959,7 @@ addOptions()
 		_temp = "false";
 	}
 	
-	self AddMenu( "man_bots", 11, "Count players for fill on spectator: " + _temp, ::man_bots, "fillspec", _tempDvar );
+	self AddMenu( "man_bots", 12, "Count spectators for fill: " + _temp, ::man_bots, "fillspec", _tempDvar );
 	
 	//
 	
@@ -821,8 +970,8 @@ addOptions()
 	self AddMenu( "man_team", 0, "Change bot team: " + _tempDvar, ::bot_teams, "team", _tempDvar );
 	
 	_tempDvar = getdvarint( "bots_team_amount" );
-	self AddMenu( "man_team", 1, "Increase bots to be on axis team: " + _tempDvar, ::bot_teams, "teamup", _tempDvar );
-	self AddMenu( "man_team", 2, "Decrease bots to be on axis team: " + _tempDvar, ::bot_teams, "teamdown", _tempDvar );
+	self AddMenu( "man_team", 1, "Increase Axis bots: " + _tempDvar, ::bot_teams, "teamup", _tempDvar );
+	self AddMenu( "man_team", 2, "Decrease Axis bots: " + _tempDvar, ::bot_teams, "teamdown", _tempDvar );
 	
 	_tempDvar = getdvarint( "bots_team_force" );
 	
@@ -902,20 +1051,20 @@ addOptions()
 	self AddMenu( "man_team", 5, "Change bot difficulty: " + _temp, ::bot_teams, "skill", _tempDvar );
 	
 	_tempDvar = getdvarint( "bots_skill_axis_hard" );
-	self AddMenu( "man_team", 6, "Increase amount of hard bots on axis team: " + _tempDvar, ::bot_teams, "axishardup", _tempDvar );
-	self AddMenu( "man_team", 7, "Decrease amount of hard bots on axis team: " + _tempDvar, ::bot_teams, "axisharddown", _tempDvar );
+	self AddMenu( "man_team", 6, "Increase hard bots on Axis: " + _tempDvar, ::bot_teams, "axishardup", _tempDvar );
+	self AddMenu( "man_team", 7, "Decrease hard bots on Axis: " + _tempDvar, ::bot_teams, "axisharddown", _tempDvar );
 	
 	_tempDvar = getdvarint( "bots_skill_axis_med" );
-	self AddMenu( "man_team", 8, "Increase amount of med bots on axis team: " + _tempDvar, ::bot_teams, "axismedup", _tempDvar );
-	self AddMenu( "man_team", 9, "Decrease amount of med bots on axis team: " + _tempDvar, ::bot_teams, "axismeddown", _tempDvar );
+	self AddMenu( "man_team", 8, "Increase medium bots on Axis: " + _tempDvar, ::bot_teams, "axismedup", _tempDvar );
+	self AddMenu( "man_team", 9, "Decrease medium bots on Axis: " + _tempDvar, ::bot_teams, "axismeddown", _tempDvar );
 	
 	_tempDvar = getdvarint( "bots_skill_allies_hard" );
-	self AddMenu( "man_team", 10, "Increase amount of hard bots on allies team: " + _tempDvar, ::bot_teams, "allieshardup", _tempDvar );
-	self AddMenu( "man_team", 11, "Decrease amount of hard bots on allies team: " + _tempDvar, ::bot_teams, "alliesharddown", _tempDvar );
+	self AddMenu( "man_team", 10, "Increase hard bots on Allies: " + _tempDvar, ::bot_teams, "allieshardup", _tempDvar );
+	self AddMenu( "man_team", 11, "Decrease hard bots on Allies: " + _tempDvar, ::bot_teams, "alliesharddown", _tempDvar );
 	
 	_tempDvar = getdvarint( "bots_skill_allies_med" );
-	self AddMenu( "man_team", 12, "Increase amount of med bots on allies team: " + _tempDvar, ::bot_teams, "alliesmedup", _tempDvar );
-	self AddMenu( "man_team", 13, "Decrease amount of med bots on allies team: " + _tempDvar, ::bot_teams, "alliesmeddown", _tempDvar );
+	self AddMenu( "man_team", 12, "Increase medium bots on Allies: " + _tempDvar, ::bot_teams, "alliesmedup", _tempDvar );
+	self AddMenu( "man_team", 13, "Decrease medium bots on Allies: " + _tempDvar, ::bot_teams, "alliesmeddown", _tempDvar );
 	
 	//
 	
@@ -946,7 +1095,7 @@ addOptions()
 		_temp = "false";
 	}
 	
-	self AddMenu( "set1", 1, "Bots can use op and annoying class setups: " + _temp, ::bot_func, "op", _tempDvar );
+	self AddMenu( "set1", 1, "Allow overpowered loadouts: " + _temp, ::bot_func, "op", _tempDvar );
 	
 	_tempDvar = getdvarint( "bots_play_move" );
 	
@@ -1050,7 +1199,7 @@ addOptions()
 		_temp = "false";
 	}
 	
-	self AddMenu( "set1", 9, "Bots can target other script objects: " + _temp, ::bot_func, "targetother", _tempDvar );
+	self AddMenu( "set1", 9, "Bots target script objects: " + _temp, ::bot_func, "targetother", _tempDvar );
 	
 	_tempDvar = getdvarint( "bots_play_killstreak" );
 	
